@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,14 +28,18 @@ def rrf_merge(
     """Merge ranked result lists with Reciprocal Rank Fusion.
 
     Each chunk's fused score is the sum over lists of 1 / (rrf_k + rank), with
-    rank starting at 1. Duplicates (by chunk_id) are collapsed, keeping the
-    chunk object from the first list that contained it. The returned chunks
-    have .score set to the fused score, sorted descending, truncated to k.
+    rank starting at 1. Count each chunk once per list, preserving its first
+    position. Copy the first hit with its fused score to retain raw scores.
     """
     fused_scores: dict[str, float] = {}
     by_id: dict[str, RetrievedChunk] = {}
     for results in result_lists:
-        for rank, chunk in enumerate(results, start=1):
+        seen: set[str] = set()
+        for chunk in results:
+            if chunk.chunk_id in seen:
+                continue
+            seen.add(chunk.chunk_id)
+            rank = len(seen)
             fused_scores[chunk.chunk_id] = fused_scores.get(chunk.chunk_id, 0.0) + 1.0 / (
                 rrf_k + rank
             )
@@ -42,9 +47,7 @@ def rrf_merge(
                 by_id[chunk.chunk_id] = chunk
 
     merged = sorted(by_id.values(), key=lambda c: fused_scores[c.chunk_id], reverse=True)[:k]
-    for chunk in merged:
-        chunk.score = fused_scores[chunk.chunk_id]
-    return merged
+    return [replace(chunk, score=fused_scores[chunk.chunk_id]) for chunk in merged]
 
 
 @observe("hybrid_search")
@@ -56,7 +59,7 @@ async def hybrid_search(
 ) -> list[RetrievedChunk]:
     """Run vector and BM25 search in parallel, fuse with RRF, and cache the result."""
     filter_dict: dict[str, Any] = filters.model_dump(mode="json") if filters else {}
-    key = make_search_key(query, filter_dict)
+    key = make_search_key(query, filter_dict, k=k)
 
     cached = await get_cached_search(key)
     if cached is not None:

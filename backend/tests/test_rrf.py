@@ -76,3 +76,18 @@ def test_disjoint_lists_interleave_by_rank() -> None:
     # Rank-1 entries from each list must outrank both rank-2 entries.
     top_two = {merged[0].chunk_id, merged[1].chunk_id}
     assert top_two == {"v0", "w0"}
+
+
+def test_repeated_hit_counts_once_per_source_without_consuming_rank() -> None:
+    vector = [_chunk("a"), _chunk("a"), _chunk("b")]
+    merged = rrf_merge([vector, [_chunk("b")]], k=2, rrf_k=10)
+    assert [c.chunk_id for c in merged] == ["b", "a"]
+    assert merged[0].score == 1 / 12 + 1 / 11
+    assert merged[1].score == 1 / 11
+
+
+def test_fusion_preserves_original_retriever_scores() -> None:
+    hit = _chunk("a", 0.87)
+    merged = rrf_merge([[hit]], k=1)
+    assert merged[0].score == 1 / 61
+    assert hit.score == 0.87

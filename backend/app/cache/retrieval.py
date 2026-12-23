@@ -1,4 +1,4 @@
-"""Short-TTL cache for hybrid search results, keyed by query + filters.
+"""Short-TTL cache for hybrid search results, keyed by query, filters and limit.
 
 Values are msgpack-packed lists of plain dicts (serialized RetrievedChunk
 data). All functions degrade gracefully when Redis is unavailable: gets
@@ -19,10 +19,10 @@ from app.cache.redis_client import get_redis
 log = logging.getLogger(__name__)
 
 
-def make_search_key(query: str, filters: dict[str, Any]) -> str:
-    """Deterministic cache key for a search query + filter combination."""
+def make_search_key(query: str, filters: dict[str, Any], *, k: int) -> str:
+    """Include k because it sets both candidate depth and final result count."""
     canonical = json.dumps(
-        {"query": query, "filters": filters},
+        {"query": query, "filters": filters, "k": k},
         sort_keys=True,
         separators=(",", ":"),
         default=str,
