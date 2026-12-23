@@ -29,15 +29,11 @@ import re
 from typing import Any
 
 from app.llm.base import Message
-from app.llm.factory import get_llm
+from app.verification.parser import split_claims
 
 log = logging.getLogger(__name__)
 
 _MARKER_RE = re.compile(r"\[chunk:\d+\]")
-# Split on sentence-ending punctuation followed by whitespace; decimals like
-# "45.2" and amounts like "$391.0" never have whitespace after the dot, so
-# they do not split.
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _FACTUAL_RE = re.compile(r"[0-9%]")
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 _BRACE_RE = re.compile(r"\{.*\}", re.DOTALL)
@@ -88,6 +84,8 @@ async def factual_accuracy(question: str, expected: str, actual: str) -> tuple[f
     Falls back to ``(0.0, "judge unparseable")`` after two failed retries —
     a parse failure is an expected failure mode, not an exception.
     """
+    from app.llm.factory import get_llm
+
     llm = get_llm("cheap")
     user_prompt = (
         f"Question:\n{question}\n\n"
@@ -155,7 +153,7 @@ def citation_recall(answer: str, citations: list[Any]) -> float | None:
     markers directly.
     """
     del citations  # Unused: recall is derived from markers in the answer text.
-    sentences = [s for s in _SENTENCE_SPLIT_RE.split(answer) if s.strip()]
+    sentences = split_claims(answer)
     factual = [s for s in sentences if _FACTUAL_RE.search(_MARKER_RE.sub("", s))]
     if not factual:
         return None
