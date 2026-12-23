@@ -8,10 +8,9 @@ from dataclasses import dataclass
 # Citation marker, e.g. "[chunk:3]".
 _MARKER_RE = re.compile(r"\[chunk:(\d+)\]")
 
-# Sentence boundary: terminal punctuation followed by whitespace and an uppercase
-# letter (so decimals like "3.5" and "$1.2B" never split), or any newline run
-# (markdown bullets / paragraph breaks are separate claims).
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])|\n+")
+# Bind same-line citations after punctuation before splitting claims.
+_TRAILING_MARKERS_RE = re.compile(r"([.!?])((?:[ \t]*\[chunk:\d+\])+)")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|[\r\n]+")
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,;:!?])")
@@ -24,9 +23,10 @@ class ParsedCitation:
     claim_text: str    # containing sentence, markers stripped
 
 
-def _split_sentences(answer: str) -> list[str]:
-    """Split an answer into sentences/lines; drops empty fragments."""
-    parts = _SENTENCE_SPLIT_RE.split(answer)
+def split_claims(answer: str) -> list[str]:
+    """Keep trailing source markers with their sentence, never across lines."""
+    normalized = _TRAILING_MARKERS_RE.sub(r"\2\1", answer)
+    parts = _SENTENCE_SPLIT_RE.split(normalized)
     return [stripped for part in parts if (stripped := part.strip())]
 
 
@@ -46,11 +46,13 @@ def parse_citations(answer: str) -> list[ParsedCitation]:
     the same claim text.
     """
     citations: list[ParsedCitation] = []
-    for sentence in _split_sentences(answer):
+    for sentence in split_claims(answer):
         matches = list(_MARKER_RE.finditer(sentence))
         if not matches:
             continue
         claim_text = _clean_claim(sentence)
+        if not any(char.isalnum() for char in claim_text):
+            continue
         for match in matches:
             label = int(match.group(1))
             citations.append(
